@@ -6,6 +6,9 @@ from homeassistant.helpers.entity import DeviceInfo
 
 from .const import DOMAIN
 
+import logging
+
+_LOGGER = logging.getLogger(__name__)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -32,8 +35,36 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ClashCapitalRaidAttacksCompletedSensor(coordinator, player_tag),
                 ClashCapitalRaidCapitalResourcesLootedSensor(coordinator, player_tag),
                 ClashCapitalRaidStartedAttacksSensor(coordinator, player_tag),
+                ClashClanLevelSensor(coordinator, player_tag),
+                ClashClanMembersSensor(coordinator, player_tag),
+                ClashClanPointsSensor(coordinator, player_tag),
+                ClashClanWarWinsSensor(coordinator, player_tag),
+                ClashClanWarLeagueSensor(coordinator, player_tag),
             ]
         )
+    
+    created_clans = set()
+
+    for player_tag in coordinator.player_tags:
+        player = coordinator.data.get("players", {}).get(player_tag, {})
+        clan = player.get("clan")
+
+        if not clan:
+            continue
+
+        clan_tag = clan.get("tag")
+
+        if not clan_tag:
+            continue
+
+        if clan_tag in created_clans:
+            continue
+
+        entities.append(ClashClanSensor(coordinator, clan_tag))
+        created_clans.add(clan_tag)
+
+    _LOGGER.warning("Clash of Clans entities created: %s", len(entities))
+    _LOGGER.warning("Clash of Clans clans loaded: %s", coordinator.data.get("clans"))
 
     async_add_entities(entities)
 
@@ -48,6 +79,15 @@ class ClashPlayerBaseSensor(CoordinatorEntity, SensorEntity):
     @property
     def _player(self):
         return self.coordinator.data.get("players", {}).get(self._player_tag, {})
+
+    @property
+    def _clan(self):
+        clan_tag = self._player.get("clan", {}).get("tag")
+
+        if not clan_tag:
+            return {}
+
+        return self.coordinator.data.get("clans", {}).get(clan_tag, {})
 
     @property
     def device_info(self):
@@ -502,3 +542,110 @@ class ClashCapitalRaidStartedAttacksSensor(ClashPlayerBaseSensor):
         if not isinstance(raid, dict) or not raid:
             return None
         return self._capital_raid_member() is not None
+
+class ClashClanLevelSensor(ClashPlayerBaseSensor):
+    _attr_name = "Clan Level"
+    _attr_icon = "mdi:shield"
+
+    @property
+    def native_value(self):
+        return self._clan.get("clanLevel")
+
+class ClashClanMembersSensor(ClashPlayerBaseSensor):
+    _attr_name = "Clan Members"
+    _attr_icon = "mdi:account-group"
+
+    @property
+    def native_value(self):
+        return self._clan.get("members")
+
+class ClashClanPointsSensor(ClashPlayerBaseSensor):
+    _attr_name = "Clan Points"
+    _attr_icon = "mdi:trophy"
+
+    @property
+    def native_value(self):
+        return self._clan.get("clanPoints")
+
+class ClashClanWarWinsSensor(ClashPlayerBaseSensor):
+    _attr_name = "Clan War Wins"
+    _attr_icon = "mdi:sword-cross"
+
+    @property
+    def native_value(self):
+        return self._clan.get("warWins")
+
+class ClashClanWarLeagueSensor(ClashPlayerBaseSensor):
+    _attr_name = "Clan War League"
+
+    @property
+    def native_value(self):
+        league = self._clan.get("warLeague")
+
+        if isinstance(league, dict):
+            return league.get("name")
+
+        return None
+
+class ClashClanSensor(CoordinatorEntity, SensorEntity):
+    """Main clan sensor."""
+
+    def __init__(self, coordinator, clan_tag):
+        super().__init__(coordinator)
+        self._clan_tag = clan_tag
+        self._attr_unique_id = f"clash_of_clans_{clan_tag.replace('#', '').lower()}_clan"
+
+    @property
+    def device_info(self):
+        return {
+            "identifiers": {
+                ("clash_of_clans", self._clan_tag)
+            },
+            "name": self._clan.get("name", "Clash of Clans Clan"),
+            "manufacturer": "Supercell",
+            "model": "Clan",
+        }
+
+    @property
+    def _clan(self):
+        return self.coordinator.data.get("clans", {}).get(self._clan_tag, {})
+
+    @property
+    def name(self):
+        clan_name = self._clan.get("name", self._clan_tag)
+        return f"{clan_name} Clan"
+
+    @property
+    def native_value(self):
+        return self._clan.get("name")
+
+    @property
+    def entity_picture(self):
+        return self._clan.get("badgeUrls", {}).get("large")
+
+    @property
+    def extra_state_attributes(self):
+        clan = self._clan
+
+        return {
+            "tag": clan.get("tag"),
+            "description": clan.get("description"),
+            "members": clan.get("members"),
+            "clan_level": clan.get("clanLevel"),
+            "clan_points": clan.get("clanPoints"),
+            "builder_points": clan.get("clanBuilderBasePoints"),
+            "required_trophies": clan.get("requiredTrophies"),
+            "war_frequency": clan.get("warFrequency"),
+            "war_wins": clan.get("warWins"),
+            "war_losses": clan.get("warLosses"),
+            "war_ties": clan.get("warTies"),
+            "war_win_streak": clan.get("warWinStreak"),
+            "war_league": clan.get("warLeague", {}).get("name"),
+            "capital_league": clan.get("capitalLeague", {}).get("name"),
+            "capital_points": clan.get("clanCapitalPoints"),
+            "capital_hall": clan.get("clanCapital", {}).get("capitalHallLevel"),
+            "location": clan.get("location", {}).get("name"),
+            "type": clan.get("type"),
+            "is_family_friendly": clan.get("isFamilyFriendly"),
+            "badge_url": clan.get("badgeUrls", {}).get("large"),
+        }

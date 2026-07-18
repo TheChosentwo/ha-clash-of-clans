@@ -19,6 +19,10 @@ class ClashOfClansApi:
         tag = tag.replace("#", "%23")
         return await self._get(f"{API_BASE}/players/{tag}")
 
+    async def get_clan(self, clan_tag):
+        clan_tag = clan_tag.replace("#", "%23")
+        return await self._get(f"{API_BASE}/clans/{clan_tag}")
+
     async def get_current_war(self, clan_tag):
         clan_tag = clan_tag.replace("#", "%23")
         return await self._get(
