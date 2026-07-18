@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.helpers.entity import DeviceInfo
 
@@ -59,6 +59,21 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
         entities.append(ClashClanSensor(coordinator, clan_tag))
         entities.append(ClashClanRaidWeekendSensor(coordinator, clan_tag))
+
+        entities.extend(
+            [
+                ClashClanRaidWeekendStatusSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendStartTimeSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendEndTimeSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendCapitalLootSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendRaidsCompletedSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendTotalAttacksSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendEnemyDistrictsDestroyedSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendOffensiveRewardSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendDefensiveRewardSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendMemberCountSensor(coordinator, clan_tag),
+            ]
+        )
 
         created_clans.add(clan_tag)
 
@@ -747,3 +762,166 @@ class ClashClanRaidWeekendSensor(CoordinatorEntity, SensorEntity):
             ).replace(tzinfo=timezone.utc).isoformat()
         except ValueError:
             return value
+
+class ClashClanRaidWeekendBaseSensor(CoordinatorEntity, SensorEntity):
+    """Base sensor for clan capital raid weekend metrics."""
+
+    _attr_icon = "mdi:bank"
+
+    def __init__(self, coordinator, clan_tag: str, key: str, name_suffix: str):
+        super().__init__(coordinator)
+        self._clan_tag = clan_tag
+        self._key = key
+        self._name_suffix = name_suffix
+
+        clean_tag = clan_tag.replace("#", "").lower()
+        clean_key = key.lower()
+
+        self._attr_unique_id = f"{DOMAIN}_{clean_tag}_raid_weekend_{clean_key}"
+
+    @property
+    def _clan(self):
+        return self.coordinator.data.get("clans", {}).get(self._clan_tag, {})
+
+    @property
+    def _raid(self):
+        return self.coordinator.data.get("clan_capital_raids", {}).get(self._clan_tag) or {}
+
+    @property
+    def name(self):
+        clan_name = self._clan.get("name", self._clan_tag)
+        return f"{clan_name} Raid Weekend {self._name_suffix}"
+
+    @property
+    def native_value(self):
+        return self._raid.get(self._key)
+
+    @property
+    def entity_picture(self):
+        return self._clan.get("badgeUrls", {}).get("large")
+
+    @property
+    def device_info(self):
+        return DeviceInfo(
+            identifiers={(DOMAIN, self._clan_tag)},
+            name=self._clan.get("name", "Clash of Clans Clan"),
+            manufacturer="Supercell",
+            model="Clash of Clans Clan",
+        )
+
+class ClashClanRaidWeekendTimeSensor(ClashClanRaidWeekendBaseSensor):
+    """Base sensor for clan capital raid weekend time metrics."""
+
+    _attr_icon = "mdi:clock-outline"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    @property
+    def native_value(self):
+        value = self._raid.get(self._key)
+
+        if not value:
+            return None
+
+        try:
+            return datetime.strptime(
+                value,
+                "%Y%m%dT%H%M%S.%fZ"
+            ).replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+class ClashClanRaidWeekendStatusSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend state sensor."""
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "state", "Status")
+
+
+class ClashClanRaidWeekendCapitalLootSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend capital loot sensor."""
+
+    _attr_icon = "mdi:gold"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "capitalTotalLoot", "Capital Loot")
+
+
+class ClashClanRaidWeekendRaidsCompletedSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend completed raids sensor."""
+
+    _attr_icon = "mdi:flag-checkered"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "raidsCompleted", "Raids Completed")
+
+
+class ClashClanRaidWeekendTotalAttacksSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend total attacks sensor."""
+
+    _attr_icon = "mdi:sword-cross"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "totalAttacks", "Total Attacks")
+
+
+class ClashClanRaidWeekendEnemyDistrictsDestroyedSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend destroyed districts sensor."""
+
+    _attr_icon = "mdi:home-remove"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(
+            coordinator,
+            clan_tag,
+            "enemyDistrictsDestroyed",
+            "Enemy Districts Destroyed",
+        )
+
+
+class ClashClanRaidWeekendOffensiveRewardSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend offensive reward sensor."""
+
+    _attr_icon = "mdi:cash-plus"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "offensiveReward", "Offensive Reward")
+
+
+class ClashClanRaidWeekendDefensiveRewardSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend defensive reward sensor."""
+
+    _attr_icon = "mdi:shield-star"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "defensiveReward", "Defensive Reward")
+
+
+class ClashClanRaidWeekendMemberCountSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend member count sensor."""
+
+    _attr_icon = "mdi:account-group"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "members", "Member Count")
+
+    @property
+    def native_value(self):
+        members = self._raid.get("members", [])
+
+        if isinstance(members, list):
+            return len(members)
+
+        return 0
+
+class ClashClanRaidWeekendStartTimeSensor(ClashClanRaidWeekendTimeSensor):
+    """Raid weekend start time sensor."""
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "startTime", "Start Time")
+
+
+class ClashClanRaidWeekendEndTimeSensor(ClashClanRaidWeekendTimeSensor):
+    """Raid weekend end time sensor."""
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "endTime", "End Time")
