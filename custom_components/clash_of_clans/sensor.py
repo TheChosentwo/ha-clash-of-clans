@@ -72,6 +72,8 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ClashClanRaidWeekendOffensiveRewardSensor(coordinator, clan_tag),
                 ClashClanRaidWeekendDefensiveRewardSensor(coordinator, clan_tag),
                 ClashClanRaidWeekendMemberCountSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendUsedAttacksSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendRemainingAttacksSensor(coordinator, clan_tag),
             ]
         )
 
@@ -925,3 +927,102 @@ class ClashClanRaidWeekendEndTimeSensor(ClashClanRaidWeekendTimeSensor):
 
     def __init__(self, coordinator, clan_tag: str):
         super().__init__(coordinator, clan_tag, "endTime", "End Time")
+
+class ClashClanRaidWeekendUsedAttacksSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend used attacks sensor."""
+
+    _attr_icon = "mdi:sword-cross"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "used_attacks", "Used Attacks")
+
+    @property
+    def native_value(self):
+        members = self._raid.get("members", [])
+
+        if not isinstance(members, list):
+            return 0
+
+        return sum(
+            int(member.get("attacks", 0) or 0)
+            for member in members
+            if isinstance(member, dict)
+        )
+
+
+class ClashClanRaidWeekendRemainingAttacksSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend remaining attacks sensor."""
+
+    _attr_icon = "mdi:sword-cross"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator, clan_tag, "remaining_attacks", "Remaining Attacks")
+
+    @property
+    def native_value(self):
+        members = self._raid.get("members", [])
+
+        if not isinstance(members, list):
+            return 0
+
+        remaining = 0
+
+        for member in members:
+            if not isinstance(member, dict):
+                continue
+
+            attacks = int(member.get("attacks", 0) or 0)
+            attack_limit = int(member.get("attackLimit", 0) or 0)
+            bonus_attack_limit = int(member.get("bonusAttackLimit", 0) or 0)
+
+            remaining += max(
+                attack_limit + bonus_attack_limit - attacks,
+                0,
+            )
+
+        return remaining
+
+    @property
+    def extra_state_attributes(self):
+        members = self._raid.get("members", [])
+
+        if not isinstance(members, list):
+            members = []
+
+        players_with_remaining_attacks = []
+
+        for member in members:
+            if not isinstance(member, dict):
+                continue
+
+            attacks = int(member.get("attacks", 0) or 0)
+            attack_limit = int(member.get("attackLimit", 0) or 0)
+            bonus_attack_limit = int(member.get("bonusAttackLimit", 0) or 0)
+
+            remaining = max(
+                attack_limit + bonus_attack_limit - attacks,
+                0,
+            )
+
+            if remaining > 0:
+                players_with_remaining_attacks.append(
+                    {
+                        "name": member.get("name"),
+                        "tag": member.get("tag"),
+                        "attacks": attacks,
+                        "attack_limit": attack_limit,
+                        "bonus_attack_limit": bonus_attack_limit,
+                        "remaining_attacks": remaining,
+                        "capital_resources_looted": member.get(
+                            "capitalResourcesLooted"
+                        ),
+                    }
+                )
+
+        return {
+            "players_with_remaining_attacks": sorted(
+                players_with_remaining_attacks,
+                key=lambda player: player["remaining_attacks"],
+                reverse=True,
+            )
+        }
