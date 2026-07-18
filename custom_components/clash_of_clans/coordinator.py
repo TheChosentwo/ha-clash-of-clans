@@ -1,36 +1,108 @@
+from datetime import timedelta
+import logging
 import aiohttp
 
 API_BASE = "https://api.clashofclans.com/v1"
+from homeassistant.helpers.update_coordinator import (
+    DataUpdateCoordinator,
+    UpdateFailed,
+)
+
+from .api import ClashOfClansApi
+from .const import DOMAIN, CONF_API_TOKEN, CONF_PLAYER_TAG, CONF_PLAYER_TAGS
+
+_LOGGER = logging.getLogger(__name__)
 
 
-class ClashOfClansApi:
-    def __init__(self, token):
-        self._headers = {
-            "Authorization": f"Bearer {token}"
-        }
+class ClashOfClansCoordinator(DataUpdateCoordinator):
+    """Coordinator for Clash of Clans data."""
 
-    async def _get(self, endpoint):
-        async with aiohttp.ClientSession(headers=self._headers) as session:
-            async with session.get(endpoint) as resp:
-                resp.raise_for_status()
-                return await resp.json()
 
-    async def get_player(self, tag):
-        tag = tag.replace("#", "%23")
-        return await self._get(f"{API_BASE}/players/{tag}")
+    def __init__(self, hass, entry):
+        self.api = ClashOfClansApi(entry.data[CONF_API_TOKEN])
+        player_tags = entry.data.get(CONF_PLAYER_TAGS)
+        if player_tags is None:
+            player_tag = entry.data.get(CONF_PLAYER_TAG)
+            player_tags = [player_tag] if player_tag else []
 
-    async def get_clan(self, clan_tag):
-        clan_tag = clan_tag.replace("#", "%23")
-        return await self._get(f"{API_BASE}/clans/{clan_tag}")
+        self.player_tags = [t for t in player_tags if t]
 
-    async def get_current_war(self, clan_tag):
-        clan_tag = clan_tag.replace("#", "%23")
-        return await self._get(
-            f"{API_BASE}/clans/{clan_tag}/currentwar"
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=DOMAIN,
+            update_interval=timedelta(minutes=5),
         )
 
-    async def get_capital_raid_seasons(self, clan_tag):
-        clan_tag = clan_tag.replace("#", "%23")
-        return await self._get(
-            f"{API_BASE}/clans/{clan_tag}/capitalraidseasons"
-        )
+
+    async def _async_update_data(self):
+        """Fetch data from Clash of Clans API."""
+        try:
+            players: dict[str, dict] = {}
+            wars: dict[str, dict | None] = {}
+            capital_raids: dict[str, dict | None] = {}
+            clans: dict[str, dict] = {}
+            clan_capital_raids: dict[str, dict | None] = {}
+
+            for player_tag in self.player_tags:
+                player = await self.api.get_player(player_tag)
+                players[player_tag] = player
+
+                war = None
+                clan_tag = player.get("clan", {}).get("tag")
+                if clan_tag and clan_tag not in clans:
+                    try:
+                        clans[clan_tag] = await self.api.get_clan(clan_tag)
+                    except aiohttp.ClientResponseError as err:
+                        if err.status not in (403, 404):
+                            raise
+                            
+                if clan_tag:
+                    try:
+                        war = await self.api.get_current_war(clan_tag)
+                    except aiohttp.ClientResponseError as err:
+                        if err.status not in (403, 404):
+                            raise
+                
+                if clan_tag and clan_tag not in clan_capital_raids:
+                    raid_season = None
+
+                    try:
+                        raids = await self.api.get_capital_raid_seasons(clan_tag)
+                        items = raids.get("items") if isinstance(raids, dict) else None
+
+                        if isinstance(items, list) and items:
+                            first = items[0]
+                            if isinstance(first, dict):
+                                raid_season = first
+
+                    except aiohttp.ClientResponseError as err:
+                        if err.status not in (403, 404):
+                            raise
+
+                    clan_capital_raids[clan_tag] = raid_season
+
+                wars[player_tag] = war
+                if clan_tag:
+                    try:
+                        raids = await self.api.get_capital_raid_seasons(clan_tag)
+                        items = raids.get("items") if isinstance(raids, dict) else None
+                        if isinstance(items, list) and items:
+                            first = items[0]
+                            if isinstance(first, dict):
+                                raid_season = first
+                    except aiohttp.ClientResponseError as err:
+                        if err.status not in (403, 404):
+                            raise
+
+                capital_raids[player_tag] = raid_season
+
+            return {
+                "players": players,
+                "wars": wars,
+                "capital_raids": capital_raids,
+                "clans": clans,
+                "clan_capital_raids": clan_capital_raids,
+            }
+        except Exception as err:
+            raise UpdateFailed(f"Error fetching Clash of Clans data: {err}") from err

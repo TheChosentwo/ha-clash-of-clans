@@ -54,13 +54,12 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
         clan_tag = clan.get("tag")
 
-        if not clan_tag:
-            continue
-
-        if clan_tag in created_clans:
+        if not clan_tag or clan_tag in created_clans:
             continue
 
         entities.append(ClashClanSensor(coordinator, clan_tag))
+        entities.append(ClashClanRaidWeekendSensor(coordinator, clan_tag))
+
         created_clans.add(clan_tag)
 
     _LOGGER.warning("Clash of Clans entities created: %s", len(entities))
@@ -649,3 +648,102 @@ class ClashClanSensor(CoordinatorEntity, SensorEntity):
             "is_family_friendly": clan.get("isFamilyFriendly"),
             "badge_url": clan.get("badgeUrls", {}).get("large"),
         }
+
+class ClashClanRaidWeekendSensor(CoordinatorEntity, SensorEntity):
+    """Main clan capital raid weekend sensor."""
+
+    _attr_name = "Raid Weekend"
+    _attr_icon = "mdi:bank"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(coordinator)
+        self._clan_tag = clan_tag
+        clean_tag = clan_tag.replace("#", "").lower()
+        self._attr_unique_id = f"{DOMAIN}_{clean_tag}_raid_weekend"
+
+    @property
+    def _clan(self):
+        return self.coordinator.data.get("clans", {}).get(self._clan_tag, {})
+
+    @property
+    def _raid(self):
+        return self.coordinator.data.get("clan_capital_raids", {}).get(self._clan_tag) or {}
+
+    @property
+    def name(self):
+        clan_name = self._clan.get("name", self._clan_tag)
+        return f"{clan_name} Raid Weekend"
+
+    @property
+    def native_value(self):
+        return self._raid.get("state")
+
+    @property
+    def entity_picture(self):
+        return self._clan.get("badgeUrls", {}).get("large")
+
+    @property
+    def device_info(self):
+        clan_name = self._clan.get("name", "Clash of Clans Clan")
+
+        return DeviceInfo(
+            identifiers={(DOMAIN, self._clan_tag)},
+            name=clan_name,
+            manufacturer="Supercell",
+            model="Clash of Clans Clan",
+        )
+
+    @property
+    def extra_state_attributes(self):
+        raid = self._raid
+
+        members = raid.get("members", [])
+        if not isinstance(members, list):
+            members = []
+
+        sorted_members = sorted(
+            members,
+            key=lambda member: member.get("capitalResourcesLooted", 0),
+            reverse=True,
+        )
+
+        return {
+            "clan_tag": self._clan_tag,
+            "clan_name": self._clan.get("name"),
+            "state": raid.get("state"),
+            "start_time": self._parse_coc_time_string(raid.get("startTime")),
+            "end_time": self._parse_coc_time_string(raid.get("endTime")),
+            "capital_total_loot": raid.get("capitalTotalLoot"),
+            "raids_completed": raid.get("raidsCompleted"),
+            "total_attacks": raid.get("totalAttacks"),
+            "enemy_districts_destroyed": raid.get("enemyDistrictsDestroyed"),
+            "offensive_reward": raid.get("offensiveReward"),
+            "defensive_reward": raid.get("defensiveReward"),
+            "member_count": len(sorted_members),
+            "members": [
+                {
+                    "name": member.get("name"),
+                    "tag": member.get("tag"),
+                    "attacks": member.get("attacks"),
+                    "attack_limit": member.get("attackLimit"),
+                    "bonus_attack_limit": member.get("bonusAttackLimit"),
+                    "capital_resources_looted": member.get("capitalResourcesLooted"),
+                }
+                for member in sorted_members
+                if isinstance(member, dict)
+            ],
+            "attack_log": raid.get("attackLog"),
+            "defense_log": raid.get("defenseLog"),
+        }
+
+    def _parse_coc_time_string(self, value):
+        if not value:
+            return None
+
+        try:
+            return datetime.strptime(
+                value,
+                "%Y%m%dT%H%M%S.%fZ"
+            ).replace(tzinfo=timezone.utc).isoformat()
+        except ValueError:
+            return value
