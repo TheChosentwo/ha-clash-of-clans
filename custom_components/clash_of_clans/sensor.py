@@ -74,6 +74,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
                 ClashClanRaidWeekendMemberCountSensor(coordinator, clan_tag),
                 ClashClanRaidWeekendUsedAttacksSensor(coordinator, clan_tag),
                 ClashClanRaidWeekendRemainingAttacksSensor(coordinator, clan_tag),
+                ClashClanRaidWeekendAvailableAttacksSensor(coordinator, clan_tag),
             ]
         )
 
@@ -1026,3 +1027,36 @@ class ClashClanRaidWeekendRemainingAttacksSensor(ClashClanRaidWeekendBaseSensor)
                 reverse=True,
             )
         }
+
+class ClashClanRaidWeekendAvailableAttacksSensor(ClashClanRaidWeekendBaseSensor):
+    """Raid weekend available attacks sensor."""
+
+    _attr_icon = "mdi:sword"
+
+    def __init__(self, coordinator, clan_tag: str):
+        super().__init__(
+            coordinator,
+            clan_tag,
+            "available_attacks",
+            "Available Attacks",
+        )
+
+    @property
+    def native_value(self):
+        members = self._raid.get("members", [])
+
+        if not isinstance(members, list):
+            return 0
+
+        available = 0
+
+        for member in members:
+            if not isinstance(member, dict):
+                continue
+
+            attack_limit = int(member.get("attackLimit", 0) or 0)
+            bonus_attack_limit = int(member.get("bonusAttackLimit", 0) or 0)
+
+            available += attack_limit + bonus_attack_limit
+
+        return available
