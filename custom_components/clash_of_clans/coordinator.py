@@ -9,7 +9,15 @@ from homeassistant.helpers.update_coordinator import (
 )
 
 from .api import ClashOfClansApi
-from .const import DOMAIN, CONF_API_TOKEN, CONF_PLAYER_TAG, CONF_PLAYER_TAGS
+
+from .const import (
+    DOMAIN,
+    CONF_API_TOKEN,
+    CONF_PLAYER_TAG,
+    CONF_PLAYER_TAGS,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -20,7 +28,14 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
 
     def __init__(self, hass, entry):
         self.api = ClashOfClansApi(entry.data[CONF_API_TOKEN])
+
+        scan_interval = entry.options.get(
+            CONF_SCAN_INTERVAL,
+            DEFAULT_SCAN_INTERVAL,
+        )
+
         player_tags = entry.data.get(CONF_PLAYER_TAGS)
+
         if player_tags is None:
             player_tag = entry.data.get(CONF_PLAYER_TAG)
             player_tags = [player_tag] if player_tag else []
@@ -31,7 +46,7 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
             hass,
             _LOGGER,
             name=DOMAIN,
-            update_interval=timedelta(minutes=5),
+            update_interval=timedelta(minutes=scan_interval),
         )
 
 
@@ -48,31 +63,44 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
                 player = await self.api.get_player(player_tag)
                 players[player_tag] = player
 
-                war = None
                 clan_tag = player.get("clan", {}).get("tag")
+
+                # Clan data
                 if clan_tag and clan_tag not in clans:
                     try:
                         clans[clan_tag] = await self.api.get_clan(clan_tag)
                     except aiohttp.ClientResponseError as err:
                         if err.status not in (403, 404):
                             raise
-                            
+
+                # Current war
+                war = None
+
                 if clan_tag:
                     try:
                         war = await self.api.get_current_war(clan_tag)
                     except aiohttp.ClientResponseError as err:
                         if err.status not in (403, 404):
                             raise
-                
-                if clan_tag and clan_tag not in clan_capital_raids:
-                    raid_season = None
 
+                wars[player_tag] = war
+
+                # Capital Raid Weekend
+                raid_season = None
+
+                if clan_tag and clan_tag not in clan_capital_raids:
                     try:
                         raids = await self.api.get_capital_raid_seasons(clan_tag)
-                        items = raids.get("items") if isinstance(raids, dict) else None
+
+                        items = (
+                            raids.get("items")
+                            if isinstance(raids, dict)
+                            else None
+                        )
 
                         if isinstance(items, list) and items:
                             first = items[0]
+
                             if isinstance(first, dict):
                                 raid_season = first
 
@@ -82,19 +110,7 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
 
                     clan_capital_raids[clan_tag] = raid_season
 
-                wars[player_tag] = war
-                if clan_tag:
-                    try:
-                        raids = await self.api.get_capital_raid_seasons(clan_tag)
-                        items = raids.get("items") if isinstance(raids, dict) else None
-                        if isinstance(items, list) and items:
-                            first = items[0]
-                            if isinstance(first, dict):
-                                raid_season = first
-                    except aiohttp.ClientResponseError as err:
-                        if err.status not in (403, 404):
-                            raise
-
+                # Player-specific capital raid data
                 capital_raids[player_tag] = raid_season
 
             return {
@@ -104,5 +120,8 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
                 "clans": clans,
                 "clan_capital_raids": clan_capital_raids,
             }
+
         except Exception as err:
-            raise UpdateFailed(f"Error fetching Clash of Clans data: {err}") from err
+            raise UpdateFailed(
+                f"Error fetching Clash of Clans data: {err}"
+            ) from err
