@@ -1,3 +1,4 @@
+import aiohttp
 from homeassistant import config_entries
 import voluptuous as vol
 
@@ -18,6 +19,22 @@ def _parse_player_tags(value: str) -> list[str]:
     """Parse player tags from comma/newline separated input."""
     raw = value.replace("\n", ",")
     return [tag.strip() for tag in raw.split(",") if tag.strip()]
+
+
+async def _validate(token: str, tags: list[str]) -> str | None:
+    """Return an error key if the token or a player tag does not work."""
+    api = ClashOfClansApi(token)
+
+    try:
+        for tag in tags:
+            await api.get_player(tag)
+    except aiohttp.ClientResponseError as err:
+        # 403: token is wrong or not allowed for the current IP address
+        return "invalid_auth" if err.status == 403 else "cannot_connect"
+    except Exception:
+        return "cannot_connect"
+
+    return None
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -41,17 +58,11 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
 
                 token = user_input[CONF_API_TOKEN].strip()
-                api = ClashOfClansApi(token)
+                error = await _validate(token, tags)
 
-                try:
-                    # Validate player tags
-                    for tag in tags:
-                        await api.get_player(tag)
-
-                except Exception:
-                    errors["base"] = "cannot_connect"
-
-                if not errors:
+                if error:
+                    errors["base"] = error
+                else:
                     return self.async_create_entry(
                         title="Clash of Clans",
                         data={
@@ -78,30 +89,30 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
 
         if user_input is not None:
-            token = user_input[CONF_API_TOKEN].strip()
+            # An empty token field keeps the current token
+            token = (
+                user_input.get(CONF_API_TOKEN, "").strip()
+                or entry.data[CONF_API_TOKEN]
+            )
             tags = _parse_player_tags(user_input[CONF_PLAYER_TAGS])
             scan_interval = user_input[CONF_SCAN_INTERVAL]
 
             if not tags:
                 errors["base"] = "cannot_connect"
             else:
-                api = ClashOfClansApi(token)
+                error = await _validate(token, tags)
 
-                try:
-                    for tag in tags:
-                        await api.get_player(tag)
-
-                except Exception:
-                    errors["base"] = "cannot_connect"
-
-                if not errors:
+                if error:
+                    errors["base"] = error
+                else:
                     return self.async_update_reload_and_abort(
                         entry,
                         data_updates={
                             CONF_API_TOKEN: token,
                             CONF_PLAYER_TAGS: tags,
                         },
-                        options_updates={
+                        options={
+                            **entry.options,
                             CONF_SCAN_INTERVAL: scan_interval,
                         },
                     )
@@ -115,10 +126,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="reconfigure",
             data_schema=vol.Schema(
                 {
-                    vol.Required(
-                        CONF_API_TOKEN,
-                        default=entry.data.get(CONF_API_TOKEN, ""),
-                    ): str,
+                    vol.Optional(CONF_API_TOKEN): str,
 
                     vol.Required(
                         CONF_PLAYER_TAGS,
@@ -139,5 +147,35 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
+            errors=errors,
+        )
+
+    async def async_step_reauth(self, entry_data):
+        """Start asking for a new token after the API rejected the old one."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(self, user_input=None):
+        """Ask only for a new token and keep everything else."""
+        errors = {}
+        entry = self._get_reauth_entry()
+
+        if user_input is not None:
+            token = user_input[CONF_API_TOKEN].strip()
+            tags = entry.data.get(CONF_PLAYER_TAGS) or [
+                entry.data[CONF_PLAYER_TAG]
+            ]
+            error = await _validate(token, tags)
+
+            if error:
+                errors["base"] = error
+            else:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={CONF_API_TOKEN: token},
+                )
+
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): str}),
             errors=errors,
         )

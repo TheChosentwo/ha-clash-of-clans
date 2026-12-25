@@ -40,6 +40,7 @@ Custom Home Assistant integration for exposing Clash of Clans data from the offi
 - Your Home Assistant IP must be whitelisted in the Clash of Clans developer portal
     - You can find your Home Assistants public IP address by running `curl https://api.ipify.org` in your terminal if you have the Terminal add-on installed (strongly recommended)
     - Otherwise, it's likely your router's public IP address which can be found at [whatismyip.com](https://whatismyip.com) (Note: This is subject to change if your router changes its IP address. If you are having issues with the integration, try creating a new API token in the developer portal and whitelisting the IP address specifically returned by your Home Assistant instance)
+- If your token is rejected (e.g. your IP address changed), Home Assistant asks for a new token. You can also change it any time via the three-dot menu of the integration -> Reconfigure. Players and sensors are kept
 - Data updates every 5 minutes
 
 ## Contributing

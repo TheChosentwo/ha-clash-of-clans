@@ -3,6 +3,7 @@ import logging
 import aiohttp
 
 API_BASE = "https://api.clashofclans.com/v1"
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import (
     DataUpdateCoordinator,
     UpdateFailed,
@@ -60,7 +61,17 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
             clan_capital_raids: dict[str, dict | None] = {}
 
             for player_tag in self.player_tags:
-                player = await self.api.get_player(player_tag)
+                try:
+                    player = await self.api.get_player(player_tag)
+                except aiohttp.ClientResponseError as err:
+                    # Player data is public, so 403 means the token is wrong
+                    # or not allowed for the current IP address
+                    if err.status == 403:
+                        raise ConfigEntryAuthFailed(
+                            "API token rejected, a new token is needed"
+                        ) from err
+                    raise
+
                 players[player_tag] = player
 
                 clan_tag = player.get("clan", {}).get("tag")
@@ -121,6 +132,8 @@ class ClashOfClansCoordinator(DataUpdateCoordinator):
                 "clan_capital_raids": clan_capital_raids,
             }
 
+        except ConfigEntryAuthFailed:
+            raise
         except Exception as err:
             raise UpdateFailed(
                 f"Error fetching Clash of Clans data: {err}"

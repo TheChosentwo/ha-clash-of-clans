@@ -1,0 +1,38 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Clash of Clans",
+        "data": {
+          "api_token": "API token",
+          "player_tags": "Player tags (separated by commas)"
+        }
+      },
+      "reconfigure": {
+        "title": "Change settings",
+        "data": {
+          "api_token": "API token",
+          "player_tags": "Player tags (separated by commas)",
+          "scan_interval": "Update interval in minutes"
+        },
+        "data_description": {
+          "api_token": "Leave empty to keep the current token."
+        }
+      },
+      "reauth_confirm": {
+        "title": "New API token needed",
+        "description": "The current token was rejected, usually because your public IP address changed. Create a new token at developer.clashofclans.com and paste it here. Players and sensors are kept.",
+        "data": {
+          "api_token": "API token"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "The token was rejected. Check that it was created for your current public IP address.",
+      "cannot_connect": "Connection failed. Check the player tags and try again."
+    },
+    "abort": {
+      "already_configured": "These players are already set up."
+    }
+  }
+}
